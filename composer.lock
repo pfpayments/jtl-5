@@ -1,0 +1,73 @@
+{
+    "_readme": [
+        "This file locks the dependencies of your project to a known state",
+        "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
+        "This file is @generated automatically"
+    ],
+    "content-hash": "4cb2be38891641410624fd229a6852e6",
+    "packages": [
+        {
+            "name": "postfinancecheckout/sdk",
+            "version": "4.9.2",
+            "source": {
+                "type": "git",
+                "url": "git@github.com:pfpayments/php-sdk.git",
+                "reference": "be789a6c2fe9d7558a6475cdc455e9e183a53571"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/pfpayments/php-sdk/zipball/be789a6c2fe9d7558a6475cdc455e9e183a53571",
+                "reference": "be789a6c2fe9d7558a6475cdc455e9e183a53571",
+                "shasum": ""
+            },
+            "require": {
+                "ext-json": "*",
+                "ext-mbstring": "*",
+                "php": ">=5.6"
+            },
+            "require-dev": {
+                "phpunit/phpunit": "~8"
+            },
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "PostFinanceCheckout\\Sdk\\": "lib/"
+                }
+            },
+            "autoload-dev": {
+                "psr-4": {
+                    "PostFinanceCheckout\\Sdk\\": "test/"
+                }
+            },
+            "license": [
+                "Apache-2.0"
+            ],
+            "authors": [
+                {
+                    "name": "wallee AG",
+                    "email": "checkout@postfinance.ch",
+                    "homepage": "https://postfinance.ch/en/business/products/e-commerce/postfinance-checkout-all-in-one.html"
+                }
+            ],
+            "description": "PostFinance Checkout SDK for PHP",
+            "homepage": "http://github.com/pfpayments/php-sdk",
+            "keywords": [
+                "api",
+                "payment",
+                "php",
+                "postfinancecheckout",
+                "sdk"
+            ],
+            "time": "2026-09-16T13:54:51+00:00"
+        }
+    ],
+    "packages-dev": [],
+    "aliases": [],
+    "minimum-stability": "stable",
+    "stability-flags": {},
+    "prefer-stable": false,
+    "prefer-lowest": false,
+    "platform": {},
+    "platform-dev": {},
+    "plugin-api-version": "2.9.0"
+}

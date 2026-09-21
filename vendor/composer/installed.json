@@ -1,0 +1,63 @@
+{
+    "packages": [
+        {
+            "name": "postfinancecheckout/sdk",
+            "version": "4.9.2",
+            "version_normalized": "4.9.2.0",
+            "source": {
+                "type": "git",
+                "url": "git@github.com:pfpayments/php-sdk.git",
+                "reference": "be789a6c2fe9d7558a6475cdc455e9e183a53571"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/pfpayments/php-sdk/zipball/be789a6c2fe9d7558a6475cdc455e9e183a53571",
+                "reference": "be789a6c2fe9d7558a6475cdc455e9e183a53571",
+                "shasum": ""
+            },
+            "require": {
+                "ext-json": "*",
+                "ext-mbstring": "*",
+                "php": ">=5.6"
+            },
+            "require-dev": {
+                "phpunit/phpunit": "~8"
+            },
+            "time": "2026-09-16T13:54:51+00:00",
+            "type": "library",
+            "installation-source": "dist",
+            "autoload": {
+                "psr-4": {
+                    "PostFinanceCheckout\\Sdk\\": "lib/"
+                }
+            },
+            "autoload-dev": {
+                "psr-4": {
+                    "PostFinanceCheckout\\Sdk\\": "test/"
+                }
+            },
+            "license": [
+                "Apache-2.0"
+            ],
+            "authors": [
+                {
+                    "name": "wallee AG",
+                    "email": "checkout@postfinance.ch",
+                    "homepage": "https://postfinance.ch/en/business/products/e-commerce/postfinance-checkout-all-in-one.html"
+                }
+            ],
+            "description": "PostFinance Checkout SDK for PHP",
+            "homepage": "http://github.com/pfpayments/php-sdk",
+            "keywords": [
+                "api",
+                "payment",
+                "php",
+                "postfinancecheckout",
+                "sdk"
+            ],
+            "install-path": "../postfinancecheckout/sdk"
+        }
+    ],
+    "dev": true,
+    "dev-package-names": []
+}
