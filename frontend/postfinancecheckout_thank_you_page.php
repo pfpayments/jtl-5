@@ -10,38 +10,53 @@ use PostFinanceCheckout\Sdk\Model\TransactionState;
 /** @global \JTL\Smarty\JTLSmarty $smarty */
 /** @global JTL\Plugin\PluginInterface $plugin */
 
-$transactionId = (int)$_GET['tID'] ?? null;
-if ($transactionId) {
-    $apiClient = new PostFinanceCheckoutApiClient($plugin->getId());
-    $transactionService = new PostFinanceCheckoutTransactionService($apiClient->getApiClient(), $plugin);
+$transactionId = (int)($_GET['tID'] ?? 0);
+$orderId = 0;
 
-    // In case error from api, we will try to fetch transaction again
-    $transaction = $transactionService->getTransactionFromPortal($transactionId);
-	Shop::Container()->getLogService()->notice(
-	  "Transaction found. Starting to create order."
-	);
-    $createAfterPayment = (int)$transaction->getMetaData()['orderAfterPayment'] ?? 1;
-    if ($createAfterPayment) {
-        $orderId = (int)$transaction->getMetaData()['orderId'];
-        $order = new Bestellung($orderId);
-        $orderId = (int)$order->kBestellung;
-    } else {
-		Shop::Container()->getLogService()->notice(
-		  "Order was not created. We created it previously and returning the ID."
-		);
-        $localTransaction = $transactionService->getLocalPostFinanceCheckoutTransactionById((string)$transactionId);
-        $orderId = (int) $localTransaction->order_id;
+if ($transactionId > 0) {
+    $transactionService = null;
+    try {
+        $apiClient = new PostFinanceCheckoutApiClient($plugin->getId());
+        $transactionService = new PostFinanceCheckoutTransactionService($apiClient->getApiClient(), $plugin);
+
+        $transaction = $transactionService->getTransactionFromPortal($transactionId);
+        Shop::Container()->getLogService()->notice(
+            "Transaction found. Starting to create order."
+        );
+        $createAfterPayment = (int)($transaction->getMetaData()['orderAfterPayment'] ?? 1);
+        if ($createAfterPayment) {
+            $order = new Bestellung((int)($transaction->getMetaData()['orderId'] ?? 0));
+            $orderId = (int)$order->kBestellung;
+        } else {
+            Shop::Container()->getLogService()->notice(
+                "Order was not created. We created it previously and returning the ID."
+            );
+            $localTransaction = $transactionService->getLocalPostFinanceCheckoutTransactionById((string)$transactionId);
+            $orderId = (int)($localTransaction->order_id ?? 0);
+        }
+
+        if ($orderId > 0) {
+            $state = $transaction->getState();
+            // Fallback for JTL-Wawi synchronization.
+            if ($state === TransactionState::FULFILL || $state === TransactionState::AUTHORIZED) {
+                PostFinanceCheckoutHelper::log("thank_you_page: Transaction $transactionId is successful ($state). Resetting cAbgeholt to LET_SYNC_TO_WAWI ('N').");
+                $transactionService->updateWawiSyncFlag($orderId, $transactionService::LET_SYNC_TO_WAWI);
+            }
+        }
+    } catch (\Throwable $e) {
+        PostFinanceCheckoutHelper::log(
+            'thank_you_page: processing failed for transaction ' . $transactionId
+            . ' (' . get_class($e) . ' / HTTP ' . $e->getCode() . '): ' . $e->getMessage()
+        );
     }
 
-    if ($orderId > 0) {
-        $state = $transaction->getState();
-        // Fallback for JTL-Wawi synchronization. 
-        // If the transaction is already authorized or fulfilled in the portal, we ensure the sync flag 
-        // is set to 'N' (LET_SYNC_TO_WAWI) immediately. This prevents the order from being hidden from 
-        // Wawi if the asynchronous webhook is delayed or fails.
-        if ($state === TransactionState::FULFILL || $state === TransactionState::AUTHORIZED) {
-            PostFinanceCheckoutHelper::log("thank_you_page: Transaction $transactionId is successful ($state). Resetting cAbgeholt to LET_SYNC_TO_WAWI ('N').");
-            $transactionService->updateWawiSyncFlag($orderId, $transactionService::LET_SYNC_TO_WAWI);
+    // The portal could not be reached: the local record still knows the order.
+    if ($orderId === 0 && $transactionService !== null) {
+        try {
+            $localTransaction = $transactionService->getLocalPostFinanceCheckoutTransactionById((string)$transactionId);
+            $orderId = (int)($localTransaction->order_id ?? 0);
+        } catch (\Throwable $e) {
+            PostFinanceCheckoutHelper::log('thank_you_page: local transaction lookup failed: ' . $e->getMessage());
         }
     }
 } else {

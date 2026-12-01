@@ -102,8 +102,13 @@ class PostFinanceCheckoutTransactionService
         $transactionPayload->setCurrency($currency);
         $transactionPayload->setLanguage(PostFinanceCheckoutHelper::getLanguageString());
         $transactionPayload->setLineItems($this->getLineItems($order->Positionen));
-        $transactionPayload->setBillingAddress($this->createBillingAddress());
-        $transactionPayload->setShippingAddress($this->createShippingAddress());
+
+        // GDPR mode: the transaction must not include any customer data until it is confirmed
+        $gdprMode = $this->isGdprModeEnabled();
+        if (!$gdprMode) {
+            $transactionPayload->setBillingAddress($this->createBillingAddress());
+            $transactionPayload->setShippingAddress($this->createShippingAddress());
+        }
 
         $transactionPayload->setMetaData([
             'spaceId' => $this->spaceId,
@@ -117,14 +122,17 @@ class PostFinanceCheckoutTransactionService
         $successUrl = PostFinanceCheckoutHelper::getPluginPageUrl('thank-you-page');
         $failedUrl = PostFinanceCheckoutHelper::getPluginPageUrl('fail-page');
 
-        $customer = $_SESSION['Kunde'];
-        $customerEmail = $this->sanitizeAddressField($customer->cMail ?? '', 254) ?? '';
-        $customerId = $customer->kKunde ?? '';
-
         $transactionPayload->setSuccessUrl($successUrl)
-            ->setFailedUrl($failedUrl)
-            ->setCustomerEmailAddress($customerEmail)
-            ->setCustomerId($customerId);
+            ->setFailedUrl($failedUrl);
+
+        if (!$gdprMode) {
+            $customer = $_SESSION['Kunde'];
+            $customerEmail = $this->sanitizeAddressField($customer->cMail ?? '', 254) ?? '';
+            $customerId = $customer->kKunde ?? '';
+
+            $transactionPayload->setCustomerEmailAddress($customerEmail)
+                ->setCustomerId($customerId);
+        }
 
         $createdTransaction = $this->apiClient->getTransactionService()->create($this->spaceId, $transactionPayload);
 
@@ -144,6 +152,11 @@ class PostFinanceCheckoutTransactionService
         $pendingTransaction->setLanguage(PostFinanceCheckoutHelper::getLanguageString());
         $pendingTransaction->setBillingAddress($this->createBillingAddress());
         $pendingTransaction->setShippingAddress($this->createShippingAddress());
+
+        if ($this->isGdprModeEnabled()) {
+            // GDPR mode: we send customer data only after a transaction is confirmed.
+            $this->applyCustomerData($pendingTransaction);
+        }
 
         $obj = Shop::Container()->getDB()->selectSingleRow('tzahlungsart', 'kZahlungsart', (int)$_SESSION['AktiveZahlungsart']);
         $createOrderAfterPayment = (int)$obj->nWaehrendBestellung ?? 1;
@@ -247,6 +260,36 @@ class PostFinanceCheckoutTransactionService
     }
 
     /**
+     * @return bool
+     */
+    public function isGdprModeEnabled(): bool
+    {
+        return PostFinanceCheckoutHelper::isGdprModeEnabled($this->plugin->getId());
+    }
+
+    /**
+     * Sets the customer's e-mail address and ID on the transaction. Only needed in
+     * GDPR mode.
+     *
+     * @param Transaction|TransactionPending $transaction
+     * @return void
+     */
+    private function applyCustomerData($transaction): void
+    {
+        $customer = $_SESSION['Kunde'] ?? null;
+
+        $customerEmail = $this->sanitizeAddressField($customer->cMail ?? null, 254);
+        if (!empty($customerEmail)) {
+            $transaction->setCustomerEmailAddress($customerEmail);
+        }
+
+        $customerId = $customer->kKunde ?? null;
+        if (!empty($customerId)) {
+            $transaction->setCustomerId((string)$customerId);
+        }
+    }
+
+    /**
      * Cancel a JTL order that was created during confirmTransaction but whose
      * matching Wallee transaction never reached the CONFIRMED state. Mirrors the
      * failed_payment.php recovery path: native cancelOrder for the Storno
@@ -305,10 +348,11 @@ class PostFinanceCheckoutTransactionService
     }
 
     /**
-     * @param Transaction $transaction
+     * @param int $transactionId
+     * @param bool $withCustomerData
      * @return void
      */
-    public function updateTransaction(int $transactionId)
+    public function updateTransaction(int $transactionId, bool $withCustomerData = false)
     {
         $pendingTransaction = new TransactionPending();
         $transaction = $this->getTransactionFromPortal($transactionId);
@@ -335,13 +379,18 @@ class PostFinanceCheckoutTransactionService
 
         $lineItems = $this->getLineItems($_SESSION['Warenkorb']->PositionenArr);
         $pendingTransaction->setLineItems($lineItems);
-        $billingAddress = $this->createBillingAddress();
-        $shippingAddress = $this->createShippingAddress();
 
         $pendingTransaction->setCurrency($_SESSION['cWaehrungName']);
         $pendingTransaction->setLanguage(PostFinanceCheckoutHelper::getLanguageString());
-        $pendingTransaction->setBillingAddress($billingAddress);
-        $pendingTransaction->setShippingAddress($shippingAddress);
+
+        $gdprMode = $this->isGdprModeEnabled();
+        if (!$gdprMode || $withCustomerData) {
+            $pendingTransaction->setBillingAddress($this->createBillingAddress());
+            $pendingTransaction->setShippingAddress($this->createShippingAddress());
+        }
+        if ($gdprMode && $withCustomerData) {
+            $this->applyCustomerData($pendingTransaction);
+        }
 
         return $this->apiClient->getTransactionService()
             ->update($this->spaceId, $pendingTransaction);

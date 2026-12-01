@@ -9,7 +9,7 @@
     <Icon>logo.jpg</Icon>
     <PluginID>jtl_postfinancecheckout</PluginID>
     <CreateDate>2023-05-29</CreateDate>
-    <Version>1.0.51</Version>
+    <Version>1.0.52</Version>
     <Install>
         <Locales>
             <Variable>
@@ -516,6 +516,16 @@
                     <SelectboxOptions>
                         <Option value="payment_page" sort="0">Payment Page</Option>
                         <Option value="iframe" sort="1">Iframe</Option>
+                    </SelectboxOptions>
+                </Setting>
+
+                <Setting type="selectbox" initialValue="NO" sort="10" conf="Y">
+                    <Name>GDPR Mode</Name>
+                    <Description>Enabled: Customer data will not be shared with the postfinancecheckout platform when fetching available payment methods. Consequently, the postfinancecheckout platform may return payment methods that the customer cannot use.</Description>
+                    <ValueName>jtl_postfinancecheckout_gdpr_mode</ValueName>
+                    <SelectboxOptions>
+                        <Option value="NO" sort="0">Disabled</Option>
+                        <Option value="YES" sort="1">Enabled</Option>
                     </SelectboxOptions>
                 </Setting>
             </Settingslink>

@@ -11,6 +11,6 @@
     }
   },
   "require": {
-    "postfinancecheckout/sdk": "4.9.2"
+    "postfinancecheckout/sdk": "4.9.3"
   }
 }

@@ -4,20 +4,20 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "4cb2be38891641410624fd229a6852e6",
+    "content-hash": "1c6570d66a379001e7cc9cce70710499",
     "packages": [
         {
             "name": "postfinancecheckout/sdk",
-            "version": "4.9.2",
+            "version": "4.9.3",
             "source": {
                 "type": "git",
                 "url": "https://github.com/pfpayments/php-sdk.git",
-                "reference": "be789a6c2fe9d7558a6475cdc455e9e183a53571"
+                "reference": "f3784f5a8936049767b5a79a403be14b2ea6c660"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/pfpayments/php-sdk/zipball/be789a6c2fe9d7558a6475cdc455e9e183a53571",
-                "reference": "be789a6c2fe9d7558a6475cdc455e9e183a53571",
+                "url": "https://api.github.com/repos/pfpayments/php-sdk/zipball/f3784f5a8936049767b5a79a403be14b2ea6c660",
+                "reference": "f3784f5a8936049767b5a79a403be14b2ea6c660",
                 "shasum": ""
             },
             "require": {
@@ -59,9 +59,9 @@
                 "sdk"
             ],
             "support": {
-                "source": "https://github.com/pfpayments/php-sdk/tree/4.9.2"
+                "source": "https://github.com/pfpayments/php-sdk/tree/4.9.3"
             },
-            "time": "2026-09-16T13:54:51+00:00"
+            "time": "2026-11-02T12:39:00+00:00"
         }
     ],
     "packages-dev": [],

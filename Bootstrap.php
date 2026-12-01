@@ -179,7 +179,15 @@ class Bootstrap extends Bootstrapper
             $createOrderAfterPayment = (int)$obj->nWaehrendBestellung ?? 1;
             if ($createOrderAfterPayment === 0) {
                 if (isset($_SESSION['Zahlungsart']->cModulId) && str_contains(\strtolower($_SESSION['Zahlungsart']->cModulId), 'postfinancecheckout')) {
-                    $redirectUrl = $handler->getRedirectUrlAfterCreatedTransaction($args['oBestellung']);
+                    try {
+                        $redirectUrl = $handler->getRedirectUrlAfterCreatedTransaction($args['oBestellung']);
+                    } catch (\Throwable $e) {
+                        PostFinanceCheckoutHelper::log(
+                            'HOOK_BESTELLABSCHLUSS_INC_BESTELLUNGINDB_ENDE: redirect after created transaction failed ('
+                            . get_class($e) . ' / HTTP ' . $e->getCode() . '): ' . $e->getMessage()
+                        );
+                        $redirectUrl = PostFinanceCheckoutHelper::getPluginPageUrl('fail-page');
+                    }
                     header("Location: " . $redirectUrl);
                     exit;
                 }
