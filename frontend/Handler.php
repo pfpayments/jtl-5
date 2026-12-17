@@ -113,6 +113,9 @@ final class Handler
                 'handleTransaction: failed (' . get_class($e) . ' / HTTP ' . $e->getCode() . '): ' . $e->getMessage()
             );
 
+            // The transaction is dropped here as well, so the order behind it would be
+            // just as stranded as after a reset.
+            $this->cancelOrderOfAbandonedTransaction($_SESSION['transactionId'] ?? null);
             $_SESSION['transactionId'] = null;
             $_SESSION['arrayOfPossibleMethods'] = [];
             // Drop the fingerprints as well, otherwise the next request would consider
@@ -314,6 +317,11 @@ final class Handler
 
         $paymentMethod = $this->transactionService->getTransactionPaymentMethod($createdTransactionId, $spaceId);
         if (empty($paymentMethod)) {
+            // The shop gives up on this checkout here, so the fail page has to roll
+            // the order back even though the portal never reported a failure. Only
+            // this marker allows it to cancel a transaction that is not in a
+            // terminal failure state.
+            $this->markCheckoutAbortedByShop($createdTransactionId);
             $failedUrl = PostFinanceCheckoutHelper::getPluginPageUrl('fail-page');
             header("Location: " . $failedUrl);
             exit;
@@ -333,6 +341,11 @@ final class Handler
                 'getRedirectUrlAfterCreatedTransaction: confirm failed (HTTP '
                 . $e->getCode() . '): ' . $e->getMessage()
             );
+            // The service only rolls back the order it created itself. With
+            // nWaehrendBestellung = 0 the order already existed, so the fail page
+            // still has to cancel it - and the transaction never left PENDING.
+            $this->markCheckoutAbortedByShop($createdTransactionId);
+
             return PostFinanceCheckoutHelper::getPluginPageUrl('fail-page');
         }
 
@@ -345,6 +358,27 @@ final class Handler
         }
 
         return PostFinanceCheckoutHelper::getPluginPageUrl('payment-page');
+    }
+
+    /**
+     * Remember that the shop - not the portal - gave up on this checkout. The fail
+     * page reads the marker to tell a genuine payment failure from an abort of our
+     * own, which is the only case in which it may cancel an order whose transaction
+     * is still payable in theory.
+     *
+     * @param $transactionId
+     * @return void
+     */
+    private function markCheckoutAbortedByShop($transactionId): void
+    {
+        if (empty($transactionId)) {
+            return;
+        }
+
+        PostFinanceCheckoutHelper::log(
+            'markCheckoutAbortedByShop: checkout aborted by the shop for transaction ' . $transactionId . '.'
+        );
+        $_SESSION['pfcn_shop_aborted_transaction_id'] = (string)$transactionId;
     }
 
     public function contentUpdate(array $args): void
@@ -378,6 +412,10 @@ final class Handler
                                 'contentUpdate: redirect after created transaction failed ('
                                 . get_class($e) . ' / HTTP ' . $e->getCode() . '): ' . $e->getMessage()
                             );
+                            // confirm() may well have succeeded before this threw, which
+                            // leaves the transaction CONFIRMED and the order waiting for a
+                            // payment the customer can no longer make.
+                            $this->markCheckoutAbortedByShop($_SESSION['transactionId'] ?? null);
                             $redirectUrl = PostFinanceCheckoutHelper::getPluginPageUrl('fail-page');
                         }
 
@@ -447,9 +485,69 @@ final class Handler
      */
     private function resetTransaction(): void
     {
+        $this->cancelOrderOfAbandonedTransaction($_SESSION['transactionId'] ?? null);
         $_SESSION['transactionId'] = null;
         $createdTransactionId = $this->createTransaction();
         $_SESSION['transactionId'] = $createdTransactionId;
+    }
+
+    /**
+     * The checkout is about to throw this transaction away and start a new one, which
+     * will create an order of its own. A transaction that was already confirmed has an
+     * order behind it that can only ever be paid through this very transaction - the
+     * portal does not let the shop update it any more - so leaving it alone would
+     * leave an open order nobody can pay. Roll it back, unless the portal already has
+     * the payment in hand, in which case the order is none of the checkout's business.
+     *
+     * @param $transactionId
+     * @return void
+     */
+    private function cancelOrderOfAbandonedTransaction($transactionId): void
+    {
+        if (empty($transactionId)) {
+            return;
+        }
+
+        try {
+            $transaction = $this->transactionService->getTransactionFromPortal($transactionId);
+            if (!$this->transactionService->mayCancelUnpaidOrder($transaction)) {
+                return;
+            }
+
+            $localTransaction = $this->transactionService
+                ->getLocalPostFinanceCheckoutTransactionById((string)$transactionId);
+            $localOrderId = (int)($localTransaction->order_id ?? 0);
+            $metaDataOrderId = (int)($transaction->getMetaData()['orderId'] ?? 0);
+            // Two sources for the same answer. If they disagree we do not know which
+            // order this transaction created, and guessing would cancel a stranger's.
+            if ($localOrderId > 0 && $metaDataOrderId > 0 && $localOrderId !== $metaDataOrderId) {
+                PostFinanceCheckoutHelper::log(
+                    "resetTransaction: Transaction $transactionId points at order $metaDataOrderId but is stored for"
+                    . " order $localOrderId. Leaving both alone."
+                );
+
+                return;
+            }
+
+            $orderId = $localOrderId > 0 ? $localOrderId : $metaDataOrderId;
+            if ($orderId <= 0) {
+                return;
+            }
+
+            PostFinanceCheckoutHelper::log(
+                "resetTransaction: Dropping transaction $transactionId in state " . $transaction->getState()
+                . ". Cancelling order $orderId."
+            );
+            // Cancelling is idempotent and stock is left to JTL-Wawi, which owns it.
+            $this->transactionService->cancelOrderOnce($orderId);
+        } catch (\Throwable $e) {
+            // The checkout page must render either way - a stranded order is bad, a
+            // checkout the customer cannot use is worse.
+            PostFinanceCheckoutHelper::log(
+                'resetTransaction: could not cancel the order of transaction ' . $transactionId
+                . ' (' . get_class($e) . '): ' . $e->getMessage()
+            );
+        }
     }
 
 }

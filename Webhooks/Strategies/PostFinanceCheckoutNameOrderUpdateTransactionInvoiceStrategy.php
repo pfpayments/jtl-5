@@ -58,7 +58,10 @@ class PostFinanceCheckoutNameOrderUpdateTransactionInvoiceStrategy implements Po
 
         switch ($transactionInvoice->getState()) {
             case TransactionInvoiceState::DERECOGNIZED:
-                $this->orderService->updateOrderStatus($orderId, \BESTELLUNG_STATUS_IN_BEARBEITUNG, \BESTELLUNG_STATUS_STORNO);
+                // Throws when the order stays open, so the transaction is left unprocessed below
+                // and the portal retries the webhook instead of reporting a cancellation that
+                // never happened.
+                $this->orderService->cancelOrderOrFail($orderId, [\BESTELLUNG_STATUS_IN_BEARBEITUNG]);
                 $this->transactionService->updateTransactionStatus($transactionId, TransactionState::DECLINE);
                 print 'Order ' . $orderId . ' status was updated to cancelled. Triggered by Transaction Invoice webhook.';
                 break;

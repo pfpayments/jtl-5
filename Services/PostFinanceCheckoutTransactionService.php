@@ -4,8 +4,10 @@ namespace Plugin\jtl_postfinancecheckout\Services;
 
 use JTL\Alert\Alert;
 use JTL\Cart\CartItem;
+use JTL\Catalog\Product\EigenschaftWert;
 use JTL\Checkout\Bestellung;
 use JTL\Checkout\OrderHandler;
+use JTL\Checkout\StockUpdater;
 use JTL\Checkout\Zahlungsart;
 use JTL\DB\ReturnType;
 use JTL\Helpers\Tax;
@@ -46,6 +48,51 @@ class PostFinanceCheckoutTransactionService
     private const PAUSE_DURATION = 5;
     public const LET_SYNC_TO_WAWI = 'N';
     public const NOT_SYNC_TO_WAWI = 'Y';
+
+    /**
+     * Portal states a transaction never comes back from. Only these may cancel the
+     * JTL order behind the transaction.
+     */
+    public const TERMINAL_FAILURE_STATES = [
+        TransactionState::FAILED,
+        TransactionState::DECLINE,
+        TransactionState::VOIDED,
+    ];
+
+    /**
+     * States in which nothing can have been paid yet, so the shop may still roll its
+     * own order back. PENDING means the transaction was never confirmed, CONFIRMED
+     * that the customer has not submitted a payment at the portal. A customer who
+     * reaches the failure page with one of these is back in the shop with an unpaid
+     * order, and the checkout cannot reuse a confirmed transaction - it starts a new
+     * one, with a new order - so the old order would stay open forever. PROCESSING is
+     * deliberately not here: the portal sets it once the payment is being processed,
+     * and it can still succeed afterwards.
+     */
+    public const ROLLBACK_SAFE_STATES = [
+        TransactionState::PENDING,
+        TransactionState::CONFIRMED,
+    ];
+
+    /**
+     * The state in which the portal has settled the payment for good. Only such a
+     * transaction may be treated as a finished, paid order.
+     */
+    public const PAYMENT_SETTLED_STATES = [
+        TransactionState::FULFILL,
+    ];
+
+    /**
+     * States in which the portal has taken the payment over but has not settled it
+     * yet. It can still turn into a payment or into a failure, so the shop may
+     * neither cancel it nor send the customer back to pick a payment method again -
+     * all it can do is say that the payment is being processed.
+     */
+    public const PAYMENT_IN_PROGRESS_STATES = [
+        TransactionState::PROCESSING,
+        TransactionState::AUTHORIZED,
+        TransactionState::COMPLETED,
+    ];
 
     /**
      * @var ApiClient $apiClient
@@ -244,11 +291,8 @@ class PostFinanceCheckoutTransactionService
                 . '. Rolling back order ' . ($orderId ?? 'n/a') . '.'
             );
             if ($createOrderAfterPayment === 1 && !empty($orderId)) {
+                // The fail page runs cancelOrderOnce() again next; it is idempotent.
                 $this->cancelOrderAfterConfirmFailure((int)$orderId);
-                // The user is redirected to the fail-page next, which runs the
-                // same cancelOrder + additive stock restore routine. Signal it
-                // to skip cleanup for this order so stock isn't restored twice.
-                $_SESSION['pfcn_rollback_done_order_id'] = (int)$orderId;
             }
             $this->updateLocalPostFinanceCheckoutTransaction((string)$transactionId, TransactionState::FAILED);
             throw $e;
@@ -292,17 +336,12 @@ class PostFinanceCheckoutTransactionService
     /**
      * Cancel a JTL order that was created during confirmTransaction but whose
      * matching Wallee transaction never reached the CONFIRMED state. Mirrors the
-     * failed_payment.php recovery path: native cancelOrder for the Storno
-     * routine, then a manual additive stock restore (native cancelOrder does
-     * not release stock).
+     * failed_payment.php recovery path.
      */
     private function cancelOrderAfterConfirmFailure(int $orderId): void
     {
         try {
-            $orderCancelled = $this->cancelOrderOnce($orderId);
-            if ($orderCancelled) {
-                $this->restoreStock($orderId);
-            }
+            $this->cancelOrderOnce($orderId);
         } catch (\Throwable $t) {
             PostFinanceCheckoutHelper::log(
                 'cancelOrderAfterConfirmFailure: failed to cancel order ' . $orderId
@@ -440,6 +479,98 @@ class PostFinanceCheckoutTransactionService
         $this->apiClient
             ->getTransactionVoidService()
             ->voidOnline($this->spaceId, $transactionId);
+    }
+
+    /**
+     * A transaction in one of the terminal failure states will never turn into a
+     * payment, so the order behind it can be cancelled. Every other state -
+     * PENDING, CONFIRMED, PROCESSING, AUTHORIZED, COMPLETED, FULFILL - may still
+     * end up paid and must be left alone.
+     *
+     * @param Transaction|null $transaction
+     * @return bool
+     */
+    public function isTerminallyFailed(?Transaction $transaction): bool
+    {
+        if ($transaction === null) {
+            return false;
+        }
+
+        return in_array($transaction->getState(), self::TERMINAL_FAILURE_STATES, true);
+    }
+
+    /**
+     * Whether the portal has settled the payment. Such a transaction belongs to a
+     * finished, paid order no matter which page the customer ended up on, so the
+     * shop has to treat it as a success.
+     *
+     * @param Transaction|null $transaction
+     * @return bool
+     */
+    public function isPaymentSettled(?Transaction $transaction): bool
+    {
+        if ($transaction === null) {
+            return false;
+        }
+
+        return in_array($transaction->getState(), self::PAYMENT_SETTLED_STATES, true);
+    }
+
+    /**
+     * Whether the portal has the payment in hand but has not settled it yet. The
+     * checkout is over for the customer either way - a payment that fails later is
+     * rolled back by the webhook, not by a page the customer happened to open - but
+     * the order is not paid yet, so it must not be presented as such.
+     *
+     * @param Transaction|null $transaction
+     * @return bool
+     */
+    public function isPaymentInProgress(?Transaction $transaction): bool
+    {
+        if ($transaction === null) {
+            return false;
+        }
+
+        return in_array($transaction->getState(), self::PAYMENT_IN_PROGRESS_STATES, true);
+    }
+
+    /**
+     * The shop's own order confirmation URL for an order, or null while the order
+     * has no confirmation id - without it there is nothing to show the customer.
+     *
+     * @param int $orderId
+     * @return string|null
+     */
+    public function getOrderConfirmationUrl(int $orderId): ?string
+    {
+        $orderConfirmationId = Shop::Container()->getDB()->select('tbestellid', 'kBestellung', $orderId);
+        $controlId = (string)($orderConfirmationId->cId ?? '');
+        if ($controlId === '') {
+            return null;
+        }
+
+        return Shop::Container()->getLinkService()->getStaticRoute('bestellabschluss.php') . '?i=' . $controlId;
+    }
+
+    /**
+     * Decides whether the order behind a transaction may be cancelled. A terminal
+     * failure state means the payment will never arrive, and a state in which nothing
+     * has been paid yet means the customer is back in the shop with an order that can
+     * only ever be paid through a transaction the checkout is about to drop.
+     * Everything from PROCESSING on may still turn into a payment and has to be left
+     * alone.
+     *
+     * @param Transaction|null $transaction
+     * @return bool
+     */
+    public function mayCancelUnpaidOrder(?Transaction $transaction): bool
+    {
+        if ($transaction === null) {
+            return false;
+        }
+
+        return $this->isTerminallyFailed($transaction)
+            || in_array($transaction->getState(), self::ROLLBACK_SAFE_STATES, true);
     }
 
     /**
@@ -1068,23 +1199,166 @@ class PostFinanceCheckoutTransactionService
         }
     }
 
+    /**
+     * Cancels the order once and sends the cancellation email once, each with its own idempotency key:
+     *  - cancellation: the status change itself is the claim (UPDATE ... WHERE cStatus != STORNO), so the
+     *    business state is only set when the cancellation succeeds; a failure leaves the order open and the
+     *    next webhook / fail page call retries it;
+     *  - email: cancellation_email_sent, only claimed once the order is cancelled.
+     *
+     *  - stock: released by restoreStock(), called only on the claim winner, so webhook retries and
+     *    the fail page cannot release the same quantity twice.
+     *
+     * @return bool true if this call cancelled the order
+     */
     public function cancelOrderOnce(int $orderId): bool {
         if ($orderId <= 0) {
             return false;
         }
 
         $order = new Bestellung($orderId);
-
-        if ((int)$order->cStatus === \BESTELLUNG_STATUS_STORNO) {
-            PostFinanceCheckoutHelper::log("cancelOrderOnce: Order $orderId is already cancelled.");
-            return false;
-        }
-
-        if (empty($order->kZahlungsart) ) {
+        if (empty($order->kZahlungsart)) {
             PostFinanceCheckoutHelper::log("cancelOrderOnce: Order $orderId has no payment method.");
             return false;
         }
 
+        // Same status change as JTL\Plugin\Payment\Method::cancelOrder(), but atomic, so concurrent
+        // webhooks / fail page requests cannot both cancel the order. Its mail is sent separately below.
+        $affected = (int)Shop::Container()->getDB()->queryPrepared(
+            'UPDATE tbestellung
+                SET cStatus = :storno, dBezahltDatum = NOW()
+                WHERE kBestellung = :orderId
+                    AND cStatus != :storno',
+            ['storno' => \BESTELLUNG_STATUS_STORNO, 'orderId' => $orderId],
+            ReturnType::AFFECTED_ROWS
+        );
+        if ($affected < 1) {
+            // NiceDB swallows SQL errors and returns 0 / -1, so "no row changed" can also mean
+            // the UPDATE failed. Only an order that really is cancelled counts as done; otherwise
+            // throw, so the webhook answers 500 and the portal retries it.
+            $current = Shop::Container()->getDB()->getSingleObject(
+                'SELECT cStatus FROM tbestellung WHERE kBestellung = :orderId',
+                ['orderId' => $orderId]
+            );
+            if ($current !== null && (int)$current->cStatus === \BESTELLUNG_STATUS_STORNO) {
+                PostFinanceCheckoutHelper::log("cancelOrderOnce: Order $orderId is already cancelled.");
+                return false;
+            }
+            PostFinanceCheckoutHelper::log("cancelOrderOnce: Cancelling order $orderId failed, it stays open for a retry.");
+            throw new \RuntimeException("Order $orderId could not be cancelled.");
+        }
+        PostFinanceCheckoutHelper::log("cancelOrderOnce: Order $orderId cancelled.");
+
+        $this->restoreStock($orderId);
+        $this->sendCancellationEmailOnce($orderId, (int)$order->kZahlungsart);
+
+        return true;
+    }
+
+    /**
+     * Releases the stock the shop reserved when the order was created, through the shop's own
+     * services rather than statements of our own:
+     *  - Bestellung::fuelleBestellung() loads each position with its Artikel and its variation
+     *    values, so the stock flags are read the way the shop reads them;
+     *  - StockUpdater::updateProductStockLevel() performs the product update, a negative amount
+     *    turning the deduction it was written for into the release of the same quantity;
+     *  - EigenschaftWert::updateInDB() persists the stock of a variation value, which is where a
+     *    product with cLagerVariation = 'Y' keeps it.
+     *
+     * What JTL skips when deducting is skipped here too: a product that does not watch its stock
+     * never had any deducted, and a bill of materials derives its stock from its components, so
+     * JTL recalculates it instead of counting it.
+     *
+     * The quantity is released as it was taken and the result is deliberately not capped to the
+     * stock level recorded at order time: that level is a snapshot, and a restock arriving between
+     * the order and its cancellation would be thrown away by such a cap.
+     *
+     * Only cancelOrderOnce() calls this, and only after it has won the atomic status claim, so the
+     * quantity is released exactly once no matter how often the portal retries the webhook. A
+     * failure here is logged and swallowed: the order is already cancelled, and throwing would only
+     * make the portal retry a cancellation that can no longer be claimed.
+     */
+    private function restoreStock(int $orderId): void
+    {
+        try {
+            $order = new Bestellung($orderId);
+            $order->fuelleBestellung(false);
+
+            $stockUpdater = new StockUpdater(
+                Shop::Container()->getDB(),
+                Frontend::getCustomer(),
+                Frontend::getCart()
+            );
+
+            foreach ($order->Positionen as $position) {
+                if ((int)$position->nPosTyp !== \C_WARENKORBPOS_TYP_ARTIKEL) {
+                    continue;
+                }
+
+                $product = $position->Artikel ?? null;
+                if ($product === null || (int)$product->kArtikel <= 0) {
+                    continue;
+                }
+
+                $productId = (int)$product->kArtikel;
+                if ($product->cLagerBeachten !== 'Y') {
+                    continue;
+                }
+                if ((int)$product->kStueckliste > 0) {
+                    PostFinanceCheckoutHelper::log(
+                        "restoreStock: Order $orderId product $productId is a bill of materials, "
+                        . 'its stock is derived from its components and is left to JTL.'
+                    );
+                    continue;
+                }
+
+                $quantity = (float)$position->nAnzahl;
+                if ($quantity <= 0) {
+                    continue;
+                }
+                $unit = (float)$product->fPackeinheit > 0 ? (float)$product->fPackeinheit : 1.0;
+
+                if ($product->cLagerVariation === 'Y') {
+                    $this->restoreAttributeStock($position, $quantity);
+                }
+
+                $stockUpdater->updateProductStockLevel($productId, -$quantity, $unit);
+
+                if ((int)$product->kVaterArtikel > 0) {
+                    $stockUpdater->updateProductStockLevel((int)$product->kVaterArtikel, -$quantity, $unit);
+                }
+
+                PostFinanceCheckoutHelper::log(
+                    "restoreStock: Order $orderId released $quantity of product $productId."
+                );
+            }
+        } catch (\Throwable $t) {
+            PostFinanceCheckoutHelper::log(
+                "restoreStock: Releasing the stock of order $orderId failed: " . $t->getMessage()
+            );
+        }
+    }
+
+    /**
+     * Releases the stock of a position's variation values, which is where a product with
+     * cLagerVariation = 'Y' keeps it. EigenschaftWert normalises an empty packaging unit to 1, the
+     * same assumption the deduction makes.
+     */
+    private function restoreAttributeStock(CartItem $position, float $quantity): void
+    {
+        foreach ($position->WarenkorbPosEigenschaftArr as $attribute) {
+            $value = new EigenschaftWert((int)$attribute->kEigenschaftWert);
+            if ((int)$value->kEigenschaftWert <= 0 || $value->fLagerbestand === null) {
+                continue;
+            }
+
+            $value->fLagerbestand = (float)$value->fLagerbestand + $quantity * (float)$value->fPackeinheit;
+            $value->updateInDB();
+        }
+    }
+
+    private function sendCancellationEmailOnce(int $orderId, int $paymentMethodId): void
+    {
         if (PostFinanceCheckoutHelper::checkDBColumnExists('postfinancecheckout_transactions', 'cancellation_email_sent')) {
             $db = Shop::Container()->getDB();
             $affected = (int)$db->queryPrepared(
@@ -1096,63 +1370,23 @@ class PostFinanceCheckoutTransactionService
                 ReturnType::AFFECTED_ROWS
             );
 
-            if ($affected < 1) {
-                $row = $db->select('postfinancecheckout_transactions', 'order_id', (string)$orderId);
-                if (!empty($row)) {
-                    PostFinanceCheckoutHelper::log("cancelOrderOnce: The cancellation email for order $orderId has already been marked as sent.");
-                    return false;
-                }
+            if ($affected < 1 && !empty($db->select('postfinancecheckout_transactions', 'order_id', (string)$orderId))) {
+                PostFinanceCheckoutHelper::log("cancelOrderOnce: The cancellation email for order $orderId has already been sent.");
+                return;
             }
         }
 
-        $paymentMethodEntity = new Zahlungsart((int)$order->kZahlungsart);
-        $paymentMethod = new Method($paymentMethodEntity->cModulId ?? '');
-        PostFinanceCheckoutHelper::log("cancelOrderOnce: Cancelling order $orderId.");
-
         try {
-            $paymentMethod->cancelOrder($orderId);
+            $paymentMethodEntity = new Zahlungsart($paymentMethodId);
+            (new Method($paymentMethodEntity->cModulId ?? ''))->sendMail($orderId, \MAILTEMPLATE_BESTELLUNG_STORNO);
         } catch (\Throwable $e) {
-            // Method::cancelOrder() sends the Storno mail before it touches the order, and
-            // Mail::createFromTemplate() throws outside of Mailer::send()'s own try/catch
-            // when the mail template is missing. A broken mail template must not keep the
-            // order in a paid-pending state, so fall back to the status update itself.
-            PostFinanceCheckoutHelper::log(
-                "cancelOrderOnce: native cancelOrder failed for order $orderId ("
-                . get_class($e) . '): ' . $e->getMessage() . '. Falling back to a direct status update.'
-            );
-            Shop::Container()->getDB()->update(
-                'tbestellung',
-                'kBestellung',
-                $orderId,
-                (object)['cStatus' => \BESTELLUNG_STATUS_STORNO, 'dBezahltDatum' => 'NOW()']
-            );
+            // Mail::createFromTemplate() throws outside of Mailer::send()'s own try/catch when the
+            // mail template is missing. The order is already cancelled at this point.
             Shop::Container()->getLogService()->error(
                 'PostFinanceCheckout: order {oid} was cancelled, but the cancellation mail could not be created: {err}. '
                 . 'Check the "order cancelled" email template - the customer was not notified.',
                 ['oid' => $orderId, 'err' => $e->getMessage()]
             );
-        }
-
-        return true;
-    }
-
-    public function restoreStock(int $orderId) {
-        if ($orderId <= 0) {
-            return false;
-        }
-        $order = new Bestellung($orderId);
-
-        // Since JTL's native cancelOrder doesn't release stock, we handle it manually but safely.
-        // We use an additive UPDATE to avoid race conditions with other orders.
-        $order->fuelleBestellung(false);
-        foreach ($order->Positionen as $pos) {
-            if ((int)$pos->nPosTyp === \C_WARENKORBPOS_TYP_ARTIKEL && (int)$pos->kArtikel > 0) {
-                PostFinanceCheckoutHelper::log("cancelOrderOnce: Restoring stock for Product $pos->kArtikel (Qty: $pos->nAnzahl)");
-                Shop::Container()->getDB()->queryPrepared(
-                   "UPDATE tartikel SET fLagerbestand = fLagerbestand + :qty WHERE kArtikel = :id",
-                    ['qty' => (float)$pos->nAnzahl, 'id' => (int)$pos->kArtikel]
-                );
-            }
         }
     }
 

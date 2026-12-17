@@ -34,7 +34,7 @@ class PostFinanceCheckoutWebhookService
 		/**
 		 * Transaction WebHook Entity Id
 		 *
-		 * @link https://postfinance.ch/en/business/products/e-commerce/postfinance-checkout-all-in-one.html/doc/api/webhook-entity/view/1472041829003
+		 * @link https://www.postfinance.ch/en/business/products/payment-collection/online-shop.html/doc/api/webhook-entity/view/1472041829003
 		 */
 	  [
 		'id' => '1472041829003',
@@ -54,7 +54,7 @@ class PostFinanceCheckoutWebhookService
 		/**
 		 * Transaction Invoice WebHook Entity Id
 		 *
-		 * @link https://postfinance.ch/en/business/products/e-commerce/postfinance-checkout-all-in-one.html/doc/api/webhook-entity/view/1472041816898
+		 * @link https://www.postfinance.ch/en/business/products/payment-collection/online-shop.html/doc/api/webhook-entity/view/1472041816898
 		 */
 	  [
 		'id' => '1472041816898',
@@ -69,7 +69,7 @@ class PostFinanceCheckoutWebhookService
 		/**
 		 * Refund WebHook Entity Id
 		 *
-		 * @link https://postfinance.ch/en/business/products/e-commerce/postfinance-checkout-all-in-one.html/doc/api/webhook-entity/view/1472041839405
+		 * @link https://www.postfinance.ch/en/business/products/payment-collection/online-shop.html/doc/api/webhook-entity/view/1472041839405
 		 */
 	  [
 		'id' => '1472041839405',
@@ -83,7 +83,7 @@ class PostFinanceCheckoutWebhookService
 		/**
 		 * Payment Method Configuration Id
 		 *
-		 * @link https://postfinance.ch/en/business/products/e-commerce/postfinance-checkout-all-in-one.html/doc/api/webhook-entity/view/1472041857405
+		 * @link https://www.postfinance.ch/en/business/products/payment-collection/online-shop.html/doc/api/webhook-entity/view/1472041857405
 		 */
 	  [
 		'id' => '1472041857405',

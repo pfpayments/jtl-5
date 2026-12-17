@@ -93,9 +93,13 @@ class PostFinanceCheckoutNameOrderUpdateRefundStrategy implements PostFinanceChe
             $this->transactionService->updateTransactionStatus($transaction->getId(), 'PARTIALLY REFUNDED');
             print 'Order ' . $orderId . ' status was partially refunded. Triggered by Refund webhook.';
         } else {
-            if (!$this->orderService->updateOrderStatus($orderId, \BESTELLUNG_STATUS_BEZAHLT, \BESTELLUNG_STATUS_STORNO)) {
-                $this->orderService->updateOrderStatus($orderId, \BESTELLUNG_STATUS_TEILVERSANDT, \BESTELLUNG_STATUS_STORNO);
-            }
+            // A fully refunded order may be either paid or partially shipped, and a cancellation
+            // that fails throws, so the transaction is left unprocessed below and the portal
+            // retries the webhook instead of reporting a refund the order does not reflect.
+            $this->orderService->cancelOrderOrFail(
+                $orderId,
+                [\BESTELLUNG_STATUS_BEZAHLT, \BESTELLUNG_STATUS_TEILVERSANDT]
+            );
             $this->transactionService->updateTransactionStatus($transaction->getId(), 'REFUNDED');
             print 'Order ' . $orderId . ' status was refunded. Triggered by Refund webhook.';
         }

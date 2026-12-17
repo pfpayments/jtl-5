@@ -79,9 +79,13 @@ class PostFinanceCheckoutNameOrderUpdateTransactionStrategy implements PostFinan
                 }
                 break;
 
-            case TransactionState::FAILED:
-            case TransactionState::DECLINE:
-            case TransactionState::VOIDED:
+            default:
+                // FAILED, DECLINE and VOIDED - the same terminal states the fail page
+                // has to agree on, so both read them from the transaction service.
+                if (!$this->transactionService->isTerminallyFailed($transaction)) {
+                    break;
+                }
+
                 PostFinanceCheckoutHelper::log("webhook strategy: Transaction $transactionId in state $transactionState. Cancelling order $orderId.");
                 $this->transactionService->cancelOrderOnce($orderId);
                 print 'Order ' . $orderId . ' status was updated to cancelled';

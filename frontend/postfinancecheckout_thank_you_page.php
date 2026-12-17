@@ -67,15 +67,51 @@ if ($transactionId > 0) {
 
 $_SESSION['transactionId'] = null;
 $_SESSION['Warenkorb'] = null;
-$_SESSION['transactionId'] = null;
 $_SESSION['arrayOfPossibleMethods'] = null;
 
 $linkHelper = Shop::Container()->getLinkService();
-if ($orderId > 0) {
-    $bestellid = Shop::Container()->getDB()->select('tbestellid', 'kBestellung', $orderId);
-}
-$controlId = $bestellid->cId ?? '';
-$url = $linkHelper->getStaticRoute('bestellabschluss.php') . '?i=' . $controlId;
+$bestellid = $orderId > 0
+    ? Shop::Container()->getDB()->select('tbestellid', 'kBestellung', $orderId)
+    : null;
+$controlId = (string)($bestellid->cId ?? '');
+if ($controlId === '') {
+    // The confirmation id is a one shot: the shop deletes it as soon as the order
+    // confirmation page has been shown once. Reaching this page again - a refresh, a
+    // back navigation, or the fail page handing a settled payment over - must not
+    // redirect to bestellabschluss.php?i=, which answers with an empty cart although
+    // the order is paid. Send the customer to their own orders instead.
+    PostFinanceCheckoutHelper::log(
+        "thank_you_page: Order $orderId has no order confirmation id left."
+        . ' Telling the customer what became of the payment instead.'
+    );
 
-\header('Location: ' . $url);
+    // Without the confirmation page there is nothing left that would tell the customer
+    // what became of their payment, so the state of the transaction has to say it - on
+    // a page of our own, where the message cannot be missed.
+    $messageKey = '';
+    if (isset($transactionService, $transaction)) {
+        if ($transactionService->isPaymentSettled($transaction)) {
+            $messageKey = 'jtl_postfinancecheckout_payment_received';
+        } elseif ($transactionService->isPaymentInProgress($transaction)) {
+            $messageKey = 'jtl_postfinancecheckout_payment_in_progress';
+        }
+    }
+
+    $message = $messageKey === '' ? '' : (PostFinanceCheckoutHelper::getTranslations(
+        $plugin->getLocalization(),
+        [$messageKey],
+        false
+    )[$messageKey] ?? '');
+
+    if ($message !== '') {
+        PostFinanceCheckoutHelper::assignPaymentStatusPage($smarty, $plugin, $message);
+
+        return;
+    }
+
+    \header('Location: ' . PostFinanceCheckoutHelper::getCustomerOrdersUrl());
+    exit;
+}
+
+\header('Location: ' . $linkHelper->getStaticRoute('bestellabschluss.php') . '?i=' . $controlId);
 exit;

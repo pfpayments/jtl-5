@@ -6,7 +6,7 @@
             "version_normalized": "4.9.3.0",
             "source": {
                 "type": "git",
-                "url": "https://github.com/pfpayments/php-sdk.git",
+                "url": "git@github.com:pfpayments/php-sdk.git",
                 "reference": "f3784f5a8936049767b5a79a403be14b2ea6c660"
             },
             "dist": {
@@ -55,9 +55,6 @@
                 "postfinancecheckout",
                 "sdk"
             ],
-            "support": {
-                "source": "https://github.com/pfpayments/php-sdk/tree/4.9.3"
-            },
             "install-path": "../postfinancecheckout/sdk"
         }
     ],

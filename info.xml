@@ -9,7 +9,7 @@
     <Icon>logo.jpg</Icon>
     <PluginID>jtl_postfinancecheckout</PluginID>
     <CreateDate>2023-05-29</CreateDate>
-    <Version>1.0.52</Version>
+    <Version>1.0.53</Version>
     <Install>
         <Locales>
             <Variable>
@@ -53,6 +53,27 @@
                 <VariableLocalized iso="ENG">The payment was cancelled. Please choose a payment method to complete your order.</VariableLocalized>
                 <VariableLocalized iso="ITA">Il pagamento è stato annullato. Seleziona un metodo di pagamento per completare l'ordine.</VariableLocalized>
                 <VariableLocalized iso="FRE">Le paiement a été annulé. Veuillez choisir un moyen de paiement pour finaliser votre commande.</VariableLocalized>
+            </Variable>
+            <Variable>
+                <Name>jtl_postfinancecheckout_payment_in_progress</Name>
+                <VariableLocalized iso="GER">Ihre Zahlung wird verarbeitet und kann in diesem Stadium nicht mehr abgebrochen werden. Sie erhalten eine Bestätigung, sobald die Zahlung abgeschlossen ist.</VariableLocalized>
+                <VariableLocalized iso="ENG">Your payment is being processed and can no longer be cancelled at this stage. You will receive a confirmation as soon as the payment is completed.</VariableLocalized>
+                <VariableLocalized iso="ITA">Il tuo pagamento è in elaborazione e non può più essere annullato in questa fase. Riceverai una conferma al termine del pagamento.</VariableLocalized>
+                <VariableLocalized iso="FRE">Votre paiement est en cours de traitement et ne peut plus être annulé à ce stade. Vous recevrez une confirmation dès que le paiement sera finalisé.</VariableLocalized>
+            </Variable>
+            <Variable>
+                <Name>jtl_postfinancecheckout_payment_received</Name>
+                <VariableLocalized iso="GER">Ihre Zahlung ist eingegangen, Ihre Bestellung ist abgeschlossen. Eine Bestellbestätigung haben Sie per E-Mail erhalten.</VariableLocalized>
+                <VariableLocalized iso="ENG">Your payment has been received and your order is complete. You have received an order confirmation by email.</VariableLocalized>
+                <VariableLocalized iso="ITA">Il tuo pagamento è stato ricevuto e il tuo ordine è stato completato. Hai ricevuto una conferma d'ordine via e-mail.</VariableLocalized>
+                <VariableLocalized iso="FRE">Votre paiement a été reçu et votre commande est finalisée. Vous avez reçu une confirmation de commande par e-mail.</VariableLocalized>
+            </Variable>
+            <Variable>
+                <Name>jtl_postfinancecheckout_payment_status_title</Name>
+                <VariableLocalized iso="GER">Zahlungsstatus</VariableLocalized>
+                <VariableLocalized iso="ENG">Payment status</VariableLocalized>
+                <VariableLocalized iso="ITA">Stato del pagamento</VariableLocalized>
+                <VariableLocalized iso="FRE">Statut du paiement</VariableLocalized>
             </Variable>
             <Variable>
                 <Name>jtl_postfinancecheckout_payment_temporarily_unavailable</Name>
